@@ -8,10 +8,11 @@ import asyncio, sys, tempfile, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import monitor as M
+from monpatch import patch
 from riko import Riko
 from neakasa import Feeder
 
-M.power = types.SimpleNamespace(read_ups=lambda: None)      # no battery reads in this test
+patch("power", types.SimpleNamespace(read_ups=lambda: None))      # no battery reads in this test
 
 class FakeClient:
     def __init__(self, lr): self.login_result = lr; self.logins = []
@@ -73,7 +74,7 @@ async def main():
             return {"feed_list": []}
     mon = M.Monitor(FakeR(), M.Store(Path(tempfile.mkdtemp()) / "m.db"), notifier,
                     M.Policy(killswitch=Path("/nonexistent")), 0, False, neakasa=FakeLedger(), device_name="dev")
-    M._near_a_feed_slot = lambda st, *a: True
+    patch("_near_a_feed_slot", lambda st, *a: True)
     await mon.check_ledger_failures(None)
     assert mon.neakasa.k == 2 and mon.r.n == 1
     print("5 ok: ledger 1007 retried once after a fresh login")

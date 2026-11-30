@@ -4,6 +4,7 @@ import asyncio, json, sys, tempfile, time, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import monitor as M
+from monpatch import patch
 from riko import RikoStatus
 
 def status(state=0, bowl_in=1):
@@ -84,9 +85,10 @@ async def main():
         at(10.5); await mon._check_nudge(s)
         assert writes == [] and mon.store.get_setting("nudge_pending") == "", (s.state, b)
     mon, writes, sleeps, bowl, at, actions, _ = make()
-    M._on_battery, real = (lambda s: True), M._on_battery
+    real = M._on_battery
+    patch("_on_battery", lambda s: True)
     at(10.5); await mon._check_nudge(st)
-    M._on_battery = real
+    patch("_on_battery", real)
     assert writes == []
     print("4 ok: bowl off, busy, unweighable, battery -> no ping")
 

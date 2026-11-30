@@ -4,9 +4,10 @@ import asyncio, json, sys, tempfile, time, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import monitor as M
+from monpatch import patch
 from riko import RikoStatus
 
-M._near_a_feed_slot = lambda st, *a: True
+patch("_near_a_feed_slot", lambda st, *a: True)
 PLAN = {"bEn": [1, 1], "bDayEn": [1, 1], "time": [35700, 42900], "rept": [127] * 2,
         "food": [5, 5], "water": [35, 35], "aud": [2] * 2, "type": [1] * 2}
 
@@ -88,7 +89,7 @@ async def main():
     print("4 ok: capped at 60 g")
 
     # 5. the ledger is read right after a meal even when it is far from a slot
-    M._near_a_feed_slot = lambda st, *a: False
+    patch("_near_a_feed_slot", lambda st, *a: False)
     mon, notes, feeds = make(5, 21)
     await mon.check_ledger_failures(status(plan=far())); assert feeds == []
     mon._served_at = time.time() - 60
@@ -96,7 +97,7 @@ async def main():
     print("5 ok: a late meal (served 30 min after its slot) is still checked")
 
     # 6. he has started eating, or the scale can't tell -> a note, the bowl is never pulled
-    M._near_a_feed_slot = lambda st, *a: True
+    patch("_near_a_feed_slot", lambda st, *a: True)
     for bowl, why in ((20, "already eating it"), ("off", "couldn't be weighed")):
         mon, notes, feeds = make(5, 21, bowl=bowl)
         await mon.check_ledger_failures(status(plan=far()))

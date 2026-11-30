@@ -4,14 +4,15 @@ import asyncio, json, sys, tempfile, time as real, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import monitor as M
+from monpatch import patch
 from riko import RikoStatus
 
 clock = {"now": 0.0}
 def at(h, m, s=0): clock["now"] = real.mktime((2026, 10, 13, h, m, s, 0, 0, -1))
-M.time = types.SimpleNamespace(
+patch("time", types.SimpleNamespace(
     time=lambda: clock["now"], localtime=lambda t=None: real.localtime(clock["now"] if t is None else t),
     gmtime=real.gmtime, mktime=real.mktime,
-    strftime=lambda fmt, t=None: real.strftime(fmt, real.localtime(clock["now"]) if t is None else t))
+    strftime=lambda fmt, t=None: real.strftime(fmt, real.localtime(clock["now"]) if t is None else t)))
 PLAN = {"bEn": [1]*6, "bDayEn": [1]*6, "time": [14100, 28500, 42900, 57300, 71700, 86100], "rept": [127]*6,
         "food": [3, 8, 8, 8, 8, 8], "water": [21, 56, 56, 56, 56, 56], "aud": [2]*6, "type": [1]*6}
 

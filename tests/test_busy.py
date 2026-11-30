@@ -6,15 +6,16 @@ import asyncio, json, sys, tempfile, time as real, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import monitor as M
+from monpatch import patch
 from riko import RikoStatus
 
 T = lambda h, m, s=0: int(real.mktime((2026, 11, 11, h, m, s, 0, 0, -1)))
 clock = {"now": T(13, 53)}
-M.time = types.SimpleNamespace(
+patch("time", types.SimpleNamespace(
     time=lambda: clock["now"], localtime=lambda t=None: real.localtime(clock["now"] if t is None else t),
     gmtime=real.gmtime, mktime=real.mktime, monotonic=lambda: clock["now"],
-    strftime=lambda fmt, t=None: real.strftime(fmt, real.localtime(clock["now"]) if t is None else t))
-M._near_a_feed_slot = lambda st, *a: True
+    strftime=lambda fmt, t=None: real.strftime(fmt, real.localtime(clock["now"]) if t is None else t)))
+patch("_near_a_feed_slot", lambda st, *a: True)
 PLAN = {"bEn": [1], "bDayEn": [1], "time": [50100], "rept": [127], "food": [5], "water": [35], "aud": [2], "type": [1]}
 
 def st(state=0):

@@ -80,7 +80,7 @@ def meals(led: dict, t0: float, t1: float) -> list[dict]:
             m["record_suspect"] = suspect
         if not m["ok"]:
             try:
-                from monitor import decode_fail_reason
+                from monitor_base import decode_fail_reason
                 m["failed_because"] = decode_fail_reason(f.get("fail_reason", ""))
             except Exception:
                 m["failed_because"] = "unknown"

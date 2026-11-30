@@ -3,6 +3,7 @@ import asyncio, json, sys, tempfile, time, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import monitor as M, topup as TU
+from monpatch import patch
 T = lambda t: time.strftime("%m-%d %H:%M", time.localtime(t))
 
 # 1. against the real records: which meals would it flag?
@@ -19,7 +20,7 @@ else:
     print("1 skipped: pass a ledger dump to replay real meals")
 
 # 2. through the monitor: alert only when the reading can be trusted
-M._near_a_feed_slot = lambda st, *a: True
+patch("_near_a_feed_slot", lambda st, *a: True)
 now = int(time.time()); prev, this = now - 4 * 3600, now - 60
 def ledger(after):
     return {"feed_list": [{"feed_time": prev, "status": 1, "feed_weight": 8, "water_weight": 56, "left_weight": 64, "way": "auto"},

@@ -5,13 +5,14 @@ import asyncio, json, sys, tempfile, time as real, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import monitor as M
+from monpatch import patch
 from riko import RikoStatus
 
 clock = {"now": real.mktime((2026, 11, 12, 19, 50, 0, 0, 0, -1))}
-M.time = types.SimpleNamespace(
+patch("time", types.SimpleNamespace(
     time=lambda: clock["now"], localtime=lambda t=None: real.localtime(clock["now"] if t is None else t),
     gmtime=real.gmtime, mktime=real.mktime, monotonic=lambda: clock["now"],
-    strftime=lambda fmt, t=None: real.strftime(fmt, real.localtime(clock["now"]) if t is None else t))
+    strftime=lambda fmt, t=None: real.strftime(fmt, real.localtime(clock["now"]) if t is None else t)))
 PLAN = {"bEn": [1], "bDayEn": [1], "time": [71700], "rept": [127], "food": [5], "water": [35], "aud": [2], "type": [1]}
 
 def st(state, param=0):
@@ -36,7 +37,7 @@ async def main():
     print("ok: paused -> one note, one reminder at 15 min, no urgent alert every pass")
 
     # the ledger: stopped manually but served -> a note; stopped manually with nothing served -> alert
-    M._near_a_feed_slot = lambda st, *a: True
+    patch("_near_a_feed_slot", lambda st, *a: True)
     t = int(real.mktime((2026, 11, 12, 19, 55, 0, 0, 0, -1)))
     for food, expect in ((5, ("FYI", "19:55 meal logged as stopped manually")), (0, ("ACT", "Feed failed at 19:55"))):
         notes.clear()

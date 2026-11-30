@@ -23,9 +23,10 @@ print("2 ok: decode; 3.96 V at -500 mA -> %d%%, ~%d min" % (d.percent, d.minutes
 
 # 3. monitor alerts: wait 2 min, retry until sent, low battery once, power back
 import monitor as M
+from monpatch import patch
 clock = {"now": 1000.0}; reading = {"v": P.Ups(4.15, 440.0)}; net = {"up": False}; notes = []
-M.time = types.SimpleNamespace(time=lambda: clock["now"], localtime=real.localtime, strftime=real.strftime, gmtime=real.gmtime)
-M.power = types.SimpleNamespace(read_ups=lambda: reading["v"])
+patch("time", types.SimpleNamespace(time=lambda: clock["now"], localtime=real.localtime, strftime=real.strftime, gmtime=real.gmtime))
+patch("power", types.SimpleNamespace(read_ups=lambda: reading["v"]))
 def send(kind):
     def f(title, body):
         notes.append((kind, title, net["up"])); return net["up"]
@@ -47,7 +48,7 @@ assert notes[-1][:2] == ("FYI", "Power is back — Pi on wall power again") and 
 tick(); assert len(notes) == 5
 reading["v"] = P.Ups(3.96, -500.0); tick(30); reading["v"] = P.Ups(4.0, 400.0); tick()
 assert len(notes) == 5, "a blip under a minute says nothing"
-M.power = types.SimpleNamespace(read_ups=lambda: None); tick(); assert len(notes) == 5
+patch("power", types.SimpleNamespace(read_ups=lambda: None)); tick(); assert len(notes) == 5
 print("3 ok: alerts ->", [t for _, t, sent in notes if sent])
 
 # 4. power guard: safe idle after 3 low readings on battery, reboot after 30 s of charging
