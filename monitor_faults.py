@@ -314,7 +314,7 @@ class FaultChecks:
         if code != PUMP_STALL:
             log.info("suspension code=%s (%s) has no auto-fix path", code, name)
             self.n.action_needed(f"Feeder suspended: {name}",
-                                 f"param {code}. Not a known auto-fixable case.")
+                                 f"Error code {code}. The monitor can't fix this one itself.")
             return
 
         # pump stall

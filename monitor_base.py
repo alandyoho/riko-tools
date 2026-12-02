@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from riko import RikoStatus, Schedule
+from riko import ERROR_CODES, RikoStatus, Schedule
 
 log = logging.getLogger("riko.monitor")
 
@@ -164,21 +164,30 @@ class Policy:
 # --- ledger fail_reason decoders --------------------------------------------
 # Pulled from the Android app's own source (FoodBinError.java,
 # DeliveryFoodResultAndPlanAdapter.java, FoodBinWorkState.java), not guessed.
-_ERR_CODE = {   # reason=2's resParam space (device errCode stream)
-    3: "leftover over threshold", 5: "stopped manually", 11: "grinder abnormal",
-    12: "cover not placed", 13: "food jammed", 20: "bowl not placed",
-    21: "bowl retrieval failed", 22: "bowl dispensing blocked", 30: "battery absent",
-    31: "DC power lost", 32: "battery low", 33: "battery temp too high",
-    40: "water low", 41: "water empty", 50: "freeze-dried food low",
-    51: "food empty", 60: "bowl overweight", 62: "weight calibration abnormal",
-    70: "water pump abnormal", 71: "water pump abnormal",
+_ERR_CODE = {   # reason=2's resParam space (device errCode stream), from the app's own text
+    3: "too much food left in the bowl", 5: "stopped by hand", 11: "the grinder motor stalled",
+    12: "the hopper cover is off", 13: "food jammed the grinder", 20: "the bowl wasn't in place",
+    21: "the bowl didn't pull back in", 22: "the bowl was blocked coming out", 30: "no battery",
+    31: "wall power was lost", 32: "the battery is low", 33: "the battery is too hot",
+    40: "the water tank is low", 41: "the water tank is empty", 50: "the food is low",
+    51: "the food is empty", 60: "too much weight on the bowl", 62: "the scale is out of calibration",
+    70: "the water pump failed", 71: "the water pump failed",
 }
+# codes the app's table doesn't have (firmware 0007 added the cat-interference ones) come
+# from the device's own list, riko.ERROR_CODES
 _WORK_STATE = {  # reason=4's resParam space
-    0: "Dormant", 1: "FoodPreparing", 2: "FoodDelivering", 3: "Pausing",
-    4: "Faulting", 5: "Sleeping", 6: "Protecting", 7: "Cleaning",
+    0: "idle", 1: "preparing a meal", 2: "serving a meal", 3: "paused",
+    4: "stopped with a fault", 5: "asleep", 6: "in freshness protection", 7: "cleaning",
 }
-_FIXED_REASON = {1: "stopped manually", 3: "leftover food over threshold",
-                 5: "insufficient power"}
+_FIXED_REASON = {1: "stopped manually", 3: "too much food left in the bowl",
+                 5: "not enough power"}
+
+
+def error_name(code) -> str:
+    """Plain-English name for a feeder error code, e.g. 72 -> "the cat got in the way
+    while it added water (code 72)"."""
+    text = _ERR_CODE.get(code) or ERROR_CODES.get(code)
+    return f"{text} (code {code})" if text else f"error code {code}, not one we know"
 
 
 def decode_fail_reason(fail_reason_json: str) -> str:
@@ -186,16 +195,16 @@ def decode_fail_reason(fail_reason_json: str) -> str:
     try:
         d = json.loads(fail_reason_json or "{}")
     except (ValueError, TypeError):
-        return "unknown (unparseable fail_reason)"
+        return "unknown (the feeder's reason couldn't be read)"
     reason, param = d.get("reason"), d.get("resParam")
     if reason in _FIXED_REASON:
         return _FIXED_REASON[reason]
     if reason == 2:
-        return f"device fault: {_ERR_CODE.get(param, f'errCode {param}')}"
+        return error_name(param)
     if reason == 4:
-        state = _WORK_STATE.get(param, f"state {param}")
-        return f"device busy (internal state stuck at '{state}')"
-    return f"unrecognized (reason={reason}, resParam={param})"
+        state = _WORK_STATE.get(param, f"in state {param}")
+        return f"the feeder was busy ({state}) and turned it away"
+    return f"a reason the feeder doesn't explain (reason {reason}, code {param})"
 
 
 # Feed slots are fixed; a ledger result only ever appears within minutes of one,
