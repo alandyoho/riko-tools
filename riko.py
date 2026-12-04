@@ -124,6 +124,7 @@ ERROR_CODES: dict[int, str] = {
     70: "nozzle clogged",
     71: "water pump open circuit",
     72: "the cat got in the way while it added water",
+    90: "the multi-cat tag reader went missing",             # new in firmware 1.0.1-0014
 }
 
 

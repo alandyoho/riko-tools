@@ -6,7 +6,10 @@ and when rather than deleting it.
 
 ---
 
-## Feeder firmware (1.0.1-0007) — we can only work around these
+## Feeder firmware (1.0.1-0014) — we can only work around these
+
+Seen on 1.0.1-0007 or earlier. 1.0.1-0014 (installed 2026-12-03) is not known to fix any
+of them; see riko-findings.md for what it added.
 
 1. **It skips the first scheduled meal after switching to battery.** Left alone, it has
    skipped 7 of 8 first meals since September (09-09, 09-10, 09-16, 09-26, 11-09 15:55 and

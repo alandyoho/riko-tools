@@ -431,6 +431,9 @@ Written up as daily reviews as the investigation went. Short version:
   It has held for us since 1.0.0-0033; the fix script remains for anyone who needs it.
 - **The food-level sensor false-alarmed** "low food" on a full bin on earlier firmware.
   It appears fixed in 1.0.0-0033.
+- **1.0.1-0014 (2026-12-03) adds groundwork for a multi-cat tag reader** (a module
+  status, a "scan tag" service and error code 90, "multi-cat module lost") and a
+  `playAudio` service. Nothing was removed and no existing behaviour visibly changed.
 - **The app caps the food-to-water ratio at 1:5**, but the feeder accepts more (above).
 - **The feeder doses by weight, on one scale under the bowl.** A scale trace of a meal
   shows the food arriving, then the water in equal measured doses. Its record of a

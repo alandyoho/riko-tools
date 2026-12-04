@@ -179,6 +179,23 @@ after the last one: 5 g + 21 g instead of 5 + 35.
 Duck is also richer: about 5.3 kcal/g, against
 4.4–4.6 for chicken.
 
+### Firmware 1.0.1-0014 (2026-12-03)
+
+*(Found 2026-12-04, by comparing the device's data model before and after the update.)*
+No release notes. The data model gained only:
+
+- `scnrModule` (property): the "multi-cat module", with a present/absent status and its
+  own firmware version. Ours has none fitted.
+- `getCatID` (service) and `getCatID_Res` (property): scan a tag and report its chip ID.
+  Groundwork for telling cats apart by microchip or collar tag; `scannerCfg` and
+  `catPermit` (default / restricted / exclusive modes) were already there on 0007.
+- Error code 90, "multi-cat module lost".
+- `playAudio` (service), taking an `audioFile` string of up to 1024 characters.
+
+Nothing was removed and the 0007 error codes are unchanged. Behaviour changes that don't
+touch the data model (grinder timing, jam handling) can't be seen this way. Schedule, bowl
+weight and settings survived the update.
+
 ### The device leaks its own credentials
 The device-info endpoint the app uses returns the feeder's cloud authentication
 secret — to a *shared* account, not just the owner. That's a security problem
