@@ -24,7 +24,6 @@ import switchbot_press
 
 LOG = Path(__file__).resolve().parent / "riko_state" / "siri.log"
 JAM = 13          # grinder jammed with food: resume doesn't clear it (0 of 10, 2026-11-05)
-RECENT_MIN = 20   # "feed" refuses within this long of the last meal - safe to say twice
 DAILY_MAX_G = 60  # same ceiling as the monitor's daily_gram_ceiling
 WAKE_WAIT_S = 60  # after a press, how long to wait for the feeder to come online
 CLOCK_OK_S = 10   # closer than this counts as right
@@ -189,11 +188,6 @@ async def feed(r: Riko, ledger_client=None, device: str = "", owner: int | None 
     lt = time.localtime(now)
     midnight = now - (lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec)
     served = [f for f in led.get("feed_list", []) if (f.get("feed_weight") or 0) > 0]
-    recent = [f for f in served if now - f["feed_time"] < RECENT_MIN * 60]
-    if recent:
-        f = max(recent, key=lambda x: x["feed_time"])
-        return (f"He had a meal at {_clock(f['feed_time'])}, under {RECENT_MIN} minutes ago, "
-                f"so I didn't feed again.")
     fed_today = sum(f["feed_weight"] for f in served if f["feed_time"] >= midnight)
     sched = Schedule.from_status(st)
     sec_now = now - midnight

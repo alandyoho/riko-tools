@@ -65,7 +65,7 @@ async def main():
         assert f.sent == [] and words in said, (state, param, said)
     print("ok: pause -> only while preparing; serving/stopped/idle/asleep -> nothing sent")
 
-    # feed: the default meal, refused when running, asleep, bowl off, fed recently, or over the day's max
+    # feed: the default meal, refused when running, asleep, bowl off, or over the day's max
     import time as T
     class FF(S):
         def __init__(self, **p):
@@ -83,16 +83,18 @@ async def main():
     lt = T.localtime(now); midnight = now - (lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec)
     f = FF(); said = await siri.feed(f, Led([{"feed_time": now - 3600, "feed_weight": 5}]))
     assert f.fed == [(5, 35)] and said.startswith("Feeding 5 grams with 35 of water."), said
+    # no minimum gap: a meal 10 min ago doesn't block another (user's call, 2026-12-05)
+    f = FF(); said = await siri.feed(f, Led([{"feed_time": now - 600, "feed_weight": 5}]))
+    assert f.fed == [(5, 35)], said
     cases = [(dict(state=1), [], "already preparing"), (dict(state=5), [], "No SwitchBot"),
              (dict(state=3, param=5), [], "stopped (paused)"), (dict(bowl_off=True), [], "bowl is off"),
-             (dict(), [{"feed_time": now - 600, "feed_weight": 5}], "under 20 minutes ago"),
              (dict(), [{"feed_time": midnight + 60, "feed_weight": 57}], "over 60 grams")]
     for kw, feeds, words in cases:
         f = FF(**kw); said = await siri.feed(f, Led(feeds))
         assert f.fed == [] and words in said, (kw, said)
     f = FF(); said = await siri.feed(f, None)
     assert f.fed == [] and "couldn't check" in said
-    print("ok: feed -> 5 + 35; refused when running, asleep, paused, bowl off, fed <20 min ago, over 60 g, no ledger")
+    print("ok: feed -> 5 + 35; refused when running, asleep, paused, bowl off, over 60 g (a meal 10 min ago is fine), no ledger")
 
     # the SwitchBot: a press wakes a sleeping feeder (state 5 -> 0)
     import os
@@ -113,10 +115,10 @@ async def main():
     f = W(state=5, pwr=1); presses = bot(f)
     said = await siri.feed(f, Led([]))
     assert presses and f.fed == [(5, 35)] and said.startswith("I woke it with the SwitchBot. Feeding 5 grams"), said
-    # ...the guards still come first: fed 10 min ago -> no press at all
+    # ...the guards still come first: over the day's max -> no press at all
     f = W(state=5, pwr=1); presses = bot(f)
-    said = await siri.feed(f, Led([{"feed_time": now - 600, "feed_weight": 5}]))
-    assert not presses and f.fed == [] and "under 20 minutes" in said, said
+    said = await siri.feed(f, Led([{"feed_time": midnight + 60, "feed_weight": 57}]))
+    assert not presses and f.fed == [] and "over 60 grams" in said, said
     # ...press fails / doesn't wake / it starts its own meal on waking
     for kw, words, fed in ((dict(ok=False), "didn't go through", []), (dict(wakes=False), "didn't wake up", []),
                            (dict(to=1), "started a meal by itself", [])):
