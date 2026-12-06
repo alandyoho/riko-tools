@@ -4,7 +4,7 @@ siri.sh. Each command prints ONE short sentence, meant to be spoken back by Siri
     siri.sh resume      resume a paused or stopped meal
     siri.sh status      state, power, food and water, last and next meal, bowl
     siri.sh pause       pause a meal that is preparing (it holds its food until resumed)
-    siri.sh feed        an extra meal at the default amounts (5 g + 35 g), with guards;
+    siri.sh feed        an extra meal at the feeder's default amounts (5 g + 40 g), with guards;
                         on battery it wakes the feeder with the SwitchBot first
     siri.sh wake        press the SwitchBot to wake a sleeping feeder, then fix its clock
 """
@@ -178,7 +178,7 @@ async def feed(r: Riko, ledger_client=None, device: str = "", owner: int | None 
     if not st.bowl_in:
         return "The bowl is off the tray. Put it back first."
     d = st.default_feed
-    food, water = d.food_g or 5.0, d.water_g or 35.0
+    food, water = d.food_g or 5.0, d.water_g or 40.0
     if ledger_client is None:
         return "I couldn't check when he last ate, so I didn't feed. Try again in a minute."
     try:

@@ -115,8 +115,8 @@ again.
 
 **The problem:** the app won't let you add more than 5 g of water for each gram of food.
 For some cats that isn't enough water. **The limit is in the app, not the feeder** — the
-feeder accepts more. Ours has run at 1:7 (8 g food / 56 g water per meal) since
-2026-09-29 and its own records show the full amount delivered. In our case, smaller meals
+feeder accepts more. Ours ran at 1:7 from 2026-09-29 and has run at 1:8 (5 g food / 40 g water per meal) since
+2026-12-05; its own records show the full amount delivered. In our case, smaller meals
 plus more water seems to have stopped our cat throwing up after meals.
 
 **The fix:** a small script sets the water for every meal to food × the ratio you choose.
