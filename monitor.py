@@ -71,6 +71,7 @@ from monitor_faults import FaultChecks
 from monitor_settings import SettingChecks
 from monitor_meals import MealChecks
 from monitor_nudge import NudgeChecks
+from monitor_deterrent import DeterrentChecks
 from monitor_clock import ClockChecks
 from monitor_battery import BatteryChecks
 from monitor_base import FAILOVER_INTERVAL_S, Policy, Store, _fmt, _tod
@@ -81,7 +82,8 @@ log = logging.getLogger("riko.monitor")
 
 
 # --------------------------------------------------------------------------- monitor
-class Monitor(TopupChecks, FaultChecks, SettingChecks, MealChecks, NudgeChecks, ClockChecks, BatteryChecks):
+class Monitor(TopupChecks, FaultChecks, SettingChecks, MealChecks, NudgeChecks, DeterrentChecks,
+              ClockChecks, BatteryChecks):
     def __init__(self, riko: Riko, store: Store, notifier: Notifier,
                  policy: Policy, tz_offset: int, dry_run: bool,
                  neakasa: NeakasaFeeder | None = None,
@@ -357,6 +359,17 @@ class Monitor(TopupChecks, FaultChecks, SettingChecks, MealChecks, NudgeChecks, 
         return self._meal_seen_at(due, ledger)
 
 
+def _sound_slot(raw: str) -> int | None:
+    """RIKO_DETERRENT_SOUND: a feeder sound slot 0-3, or empty/off for no deterrent."""
+    raw = raw.strip().lower()
+    if raw in ("", "off", "none"):
+        return None
+    if raw.isdigit() and 0 <= int(raw) <= 3:
+        return int(raw)
+    log.warning("RIKO_DETERRENT_SOUND=%r isn't a sound slot 0-3; deterrent off", raw)
+    return None
+
+
 async def main() -> int:
     ap = argparse.ArgumentParser(description="Riko monitor")
     ap.add_argument("--once", action="store_true", help="one pass then exit")
@@ -379,6 +392,7 @@ async def main() -> int:
                     switchbot=os.environ.get("RIKO_SWITCHBOT", "off").lower() == "on",
                     nudge=os.environ.get("RIKO_NUDGE", "on").lower() != "off",
                     nudge_sound=os.environ.get("RIKO_NUDGE_SOUND", "on").lower() != "off",
+                    deterrent_sound=_sound_slot(os.environ.get("RIKO_DETERRENT_SOUND", "")),
                     switchbot_mac=os.environ.get("RIKO_SWITCHBOT_MAC", ""))
 
     async with Riko.from_config(cfg) as r:

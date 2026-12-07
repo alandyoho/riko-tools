@@ -122,6 +122,11 @@ class Policy:
     nudge_sound: bool = True                # play the meal-call sound; False = always ping
     nudge_pings: int = 2
     nudge_gap_s: float = 2.0                # writes closer than ~1 s merge into one ping
+    # deterrent: the sound slot (0-3) played when he gets in the way of a meal being made
+    # (codes 15/63/72), once per meal; None = off. See monitor_deterrent.py
+    deterrent_sound: int | None = None
+    deterrent_switch_s: float = 3.0         # after selecting the deterrent slot, before playing
+    deterrent_restore_s: float = 15.0       # after playing, before selecting the meal call again
     max_unjam_per_slot: int = 2             # tries per meal; after that, it's the owner's
     max_bowl_tare_fixes_per_day: int = 10  # beyond this, stop auto-fixing and escalate
     missed_feed_grace_min: float = 6.0      # minutes past the expected serve before "missed"

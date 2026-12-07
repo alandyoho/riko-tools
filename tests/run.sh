@@ -27,6 +27,7 @@ run "clock"         $PY tests/test_clock.py
 run "grinder jam"   $PY tests/test_jam.py
 run "water top-up"  $PY tests/test_water.py
 run "nudge"          $PY tests/test_nudge.py
+run "deterrent"      $PY tests/test_deterrent.py
 run "feeder battery" $PY tests/test_battery.py
 run "net watchdog"   $PY tests/test_netwatch.py
 run "siri"           $PY tests/test_siri.py

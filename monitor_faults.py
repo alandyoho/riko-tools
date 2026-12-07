@@ -312,6 +312,7 @@ class FaultChecks:
             return
 
         if code != PUMP_STALL:
+            await self._deter(st, code, slot)
             log.info("suspension code=%s (%s) has no auto-fix path", code, name)
             self.n.action_needed(f"Feeder suspended: {name}",
                                  f"Error code {code}. The monitor can't fix this one itself.")

@@ -350,6 +350,14 @@ grinder jam.
   daily report). Never on battery (asleep), with the bowl off, the feeder busy, or a
   misweighed record. `RIKO_NUDGE=off` in `.env` turns it off.
 
+- **A deterrent sound when he gets in the way of a meal being made** (cat interference,
+  codes 15/63/72). The feeder has 4 sound slots (0 = built-in, 1-3 = sounds added in
+  the app) and plays the selected one on demand, so the monitor selects the deterrent's
+  slot, plays it, waits 15 s and selects the meal call again. Every write and play pings
+  first, so it sounds like ping, ping + sound, ping; do-not-disturb doesn't mute any of
+  it (2026-12-07). Once per meal; the suspension alert is unchanged. Off until
+  `RIKO_DETERRENT_SOUND=<slot>` is set in `.env`. Code in `monitor_deterrent.py`.
+
 Every jam is logged (table `jams` in `monitor.db`): the bowl's weight while stuck and
 how it ended — cleared by the monitor, cleared by hand, or timed out. Other grinder
 faults (head missing, motor stalled) are never retried.
