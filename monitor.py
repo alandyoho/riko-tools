@@ -378,6 +378,7 @@ async def main() -> int:
                     topup_mode=os.environ.get("RIKO_TOPUP", "observe").lower(),
                     switchbot=os.environ.get("RIKO_SWITCHBOT", "off").lower() == "on",
                     nudge=os.environ.get("RIKO_NUDGE", "on").lower() != "off",
+                    nudge_sound=os.environ.get("RIKO_NUDGE_SOUND", "on").lower() != "off",
                     switchbot_mac=os.environ.get("RIKO_SWITCHBOT_MAC", ""))
 
     async with Riko.from_config(cfg) as r:

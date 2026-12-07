@@ -1,5 +1,6 @@
 """Nudge (monitor._check_nudge): a meal still untouched 10 and 25 min after serving gets
-a double ping (two same-value child-lock writes, 2 s apart). Simulated feeder, no network."""
+the meal-call sound (playAudio), or a double ping (two same-value child-lock writes, 2 s
+apart) when no sound is set, in quiet hours, or if the sound fails. Simulated feeder."""
 import asyncio, json, sys, tempfile, time, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -7,22 +8,31 @@ import monitor as M
 from monpatch import patch
 from riko import RikoStatus
 
-def status(state=0, bowl_in=1):
-    return RikoStatus({"deviceState": {"value": {"state": state, "param": 0}},
-                       "childLockOnOff": {"value": 0},
-                       "bowlStatus": {"value": {"bBowlIn": bowl_in, "curWeight": 95, "bowlGram": 68}}})
+def status(state=0, bowl_in=1, aud=None, dnd=None):
+    raw = {"deviceState": {"value": {"state": state, "param": 0}},
+           "childLockOnOff": {"value": 0},
+           "bowlStatus": {"value": {"bBowlIn": bowl_in, "curWeight": 95, "bowlGram": 68}}}
+    if aud is not None:
+        raw["feedAudCfg"] = {"value": aud}
+    if dnd is not None:
+        raw["DND_Mode"] = {"value": dnd}
+    return RikoStatus(raw)
 
-def make(food=5, water=35, nudge=True, record=None):
+def make(food=5, water=35, nudge=True, record=None, sound=True, sound_fails=False):
     notes, writes, sleeps = [], [], []
     bowl = {"g": food + water}
     class Feeder:
         async def set_property(self, k, v): writes.append((k, v))
+        async def summon(self):
+            if sound_fails:
+                raise RuntimeError("no answer")
+            writes.append(("playAudio", None))
         async def live_scale(self):
             return (0.0, 68) if bowl["g"] is None else (68 + bowl["g"], 68)
     n = types.SimpleNamespace(action_needed=lambda t, b: notes.append(t) or True,
                               fyi=lambda t, b: notes.append(t) or True)
     d = Path(tempfile.mkdtemp())
-    mon = M.Monitor(Feeder(), M.Store(d / "m.db"), n, M.Policy(killswitch=d / "KILL", nudge=nudge),
+    mon = M.Monitor(Feeder(), M.Store(d / "m.db"), n, M.Policy(killswitch=d / "KILL", nudge=nudge, nudge_sound=sound),
                     0, False, device_name="dev")
     async def fake_sleep(s): sleeps.append(s)
     mon._sleep = fake_sleep
@@ -117,6 +127,30 @@ async def main():
     await mon._check_nudge(st)
     assert len(writes) == 2
     print("7 ok: catches up with one nudge")
+
+    # 8. the meal-call sound: played when set; ping when none is set, in quiet hours,
+    #    with RIKO_NUDGE_SOUND=off, or when the call fails
+    lt = time.localtime(); now_s = lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec
+    aud = {"volume": 100, "audIdx": 2}
+    quiet = {"bAudioDND": 1, "weekRept": 127, "startTime": (now_s - 600) % 86400, "endTime": (now_s + 600) % 86400}
+    loud = {"bAudioDND": 1, "weekRept": 127, "startTime": (now_s + 3600) % 86400, "endTime": (now_s + 7200) % 86400}
+    for kw, s8, want, why in (
+            (dict(), status(aud=aud, dnd=loud), [("playAudio", None)], "played the meal call"),
+            (dict(), status(aud=aud), [("playAudio", None)], "played the meal call"),
+            (dict(), status(aud={"volume": 100, "audIdx": -1}), [("childLockOnOff", 0)] * 2, "no meal-call sound"),
+            (dict(), status(aud={"volume": 0, "audIdx": 2}), [("childLockOnOff", 0)] * 2, "volume is 0"),
+            (dict(), status(aud=aud, dnd=quiet), [("childLockOnOff", 0)] * 2, "quiet hours"),
+            (dict(sound=False), status(aud=aud), [("childLockOnOff", 0)] * 2, "RIKO_NUDGE_SOUND"),
+            (dict(sound_fails=True), status(aud=aud), [("childLockOnOff", 0)] * 2, "the sound failed")):
+        mon, writes, sleeps, bowl, at, actions, _ = make(**kw)
+        at(10.5); await mon._check_nudge(s8)
+        assert writes == want and why in actions()[-1][1], (kw, writes, actions())
+    # quiet hours that wrap midnight (22:00-06:00) are handled
+    wrap = status(aud=aud, dnd={"bAudioDND": 1, "weekRept": 127, "startTime": 79200, "endTime": 21600})
+    assert M.Monitor._sound_unavailable(wrap, 23 * 3600) == "quiet hours"
+    assert M.Monitor._sound_unavailable(wrap, 3 * 3600) == "quiet hours"
+    assert M.Monitor._sound_unavailable(wrap, 12 * 3600) == ""
+    print("8 ok: meal-call sound; ping when unset, volume 0, quiet hours (wrapping), off, or failed")
 
 asyncio.run(main())
 print("nudge: all ok")

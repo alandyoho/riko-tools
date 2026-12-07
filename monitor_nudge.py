@@ -1,4 +1,5 @@
-"""monitor_nudge.py — A meal left untouched gets a double ping from the feeder.
+"""monitor_nudge.py — A meal left untouched gets the feeder's meal-call sound (playAudio, as
+the app's "trigger sound" button), or a double settings ping when the sound can't play.
 
 A mixin of monitor.Monitor: the methods use its state (self.r, self.store, self.p, ...)."""
 from __future__ import annotations
@@ -35,9 +36,43 @@ class NudgeChecks:
                 await self._sleep(self.p.nudge_gap_s)
             await self.r.set_property("childLockOnOff", value)
 
+    @staticmethod
+    def _sound_unavailable(st: RikoStatus, now_s: float) -> str:
+        """Why the meal-call sound can't be used right now ("" if it can): none chosen in
+        the app (audIdx -1, the app's own guard), volume 0, or the feeder's audio quiet
+        hours (DND_Mode; startTime/endTime are seconds from midnight, may wrap)."""
+        aud = st._p("feedAudCfg", {}) or {}   # noqa: SLF001
+        if aud.get("audIdx", -1) == -1:
+            return "no meal-call sound is set"
+        if aud.get("volume", 1) == 0:
+            return "the feeder's volume is 0"
+        dnd = st._p("DND_Mode", {}) or {}     # noqa: SLF001
+        if dnd.get("bAudioDND") and dnd.get("weekRept", 127):
+            start, end = dnd.get("startTime", 0), dnd.get("endTime", 0)
+            inside = start <= now_s < end if start <= end else (now_s >= start or now_s < end)
+            if inside:
+                return "quiet hours"
+        return ""
+
+    async def _call_him(self, st: RikoStatus) -> str:
+        """Play the meal-call sound; fall back to the double ping. Returns what was done."""
+        lt = time.localtime()
+        why = "the sound is off (RIKO_NUDGE_SOUND)" if not self.p.nudge_sound else \
+            self._sound_unavailable(st, lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec)
+        if not why:
+            try:
+                await self.r.summon()
+                return "played the meal call"
+            except Exception as exc:
+                log.warning("nudge: meal-call sound failed (%r); pinging instead", exc)
+                why = "the sound failed"
+        await self._ping(st)
+        return f"pinged x{self.p.nudge_pings} ({why})"
+
     async def _check_nudge(self, st: RikoStatus) -> None:
-        """If a meal is still untouched nudge_after_min after serving, ping the feeder
-        (a double ping), at most once per entry in nudge_after_min. A last look at
+        """If a meal is still untouched nudge_after_min after serving, call him: the
+        meal-call sound, or a double ping if it can't play (_call_him), at most once per
+        entry in nudge_after_min. A last look at
         nudge_outcome_min records whether he came. "Untouched" = the live bowl is no
         more than water_topup_eaten_g under what was in it after serving. Gives up on
         the meal if the bowl is off, the feeder is busy or asleep (battery), or he ate."""
@@ -82,9 +117,9 @@ class NudgeChecks:
         if not self.p.nudge or self.dry_run or self.p.killswitch.exists():
             log.info("nudge %s: untouched at %d min (%.0f g); nudge is off, not pinging", when, mins, bowl)
         else:
-            await self._ping(st)
+            did = await self._call_him(st)
             nudged.append(mins)
             pend["nudged"] = nudged
-            self.store.record_remediation(when, "nudge", f"untouched at {mins} min ({bowl:.0f} g): pinged x{self.p.nudge_pings}")
-            log.info("nudge %s: untouched at %d min (%.0f g of %g g) - pinged", when, mins, bowl, pend["left"])
+            self.store.record_remediation(when, "nudge", f"untouched at {mins} min ({bowl:.0f} g): {did}")
+            log.info("nudge %s: untouched at %d min (%.0f g of %g g) - %s", when, mins, bowl, pend["left"], did)
         self.store.put_setting("nudge_pending", json.dumps(pend))

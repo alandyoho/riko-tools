@@ -113,11 +113,13 @@ class Policy:
     water_topup_max_g: float = 60.0
     water_topup_window_min: float = 30.0    # only for a meal served this recently
     water_topup_eaten_g: float = 3.0        # bowl this far under what was served = he has started eating
-    # nudge: a meal still untouched this long after serving gets a double ping from the
-    # feeder (any settings write pings; two writes 2 s apart = two pings, 2026-11-25)
+    # nudge: a meal still untouched this long after serving gets the feeder's meal-call
+    # sound (playAudio, 2026-12-07), or a double ping when it can't play (any settings
+    # write pings; two writes 2 s apart = two pings, 2026-11-25)
     nudge: bool = True
     nudge_after_min: tuple[float, ...] = (10.0, 25.0)   # one nudge at each, while untouched
     nudge_outcome_min: float = 35.0         # last look: did he come after the nudges?
+    nudge_sound: bool = True                # play the meal-call sound; False = always ping
     nudge_pings: int = 2
     nudge_gap_s: float = 2.0                # writes closer than ~1 s merge into one ping
     max_unjam_per_slot: int = 2             # tries per meal; after that, it's the owner's

@@ -339,8 +339,12 @@ grinder jam.
 - **A meal left untouched gets a nudge.** Any settings write makes the feeder ping, even
   one that changes nothing; writes 2 s apart ping separately, writes within a second
   merge into one (2026-11-25). If the live scale shows a served meal untouched (no more
-  than 3 g gone) 10 minutes after serving, the monitor rewrites child lock with its
-  current value twice, 2 s apart: a double ping. Again at 25 minutes if still untouched,
+  than 3 g gone) 10 minutes after serving, the monitor plays the feeder's meal-call
+  sound: `playAudio` with no arguments, which is what the app's "trigger sound" button
+  sends (app 2.3.6; passing `audioFile` plays nothing). If no sound is chosen in the app,
+  the volume is 0, it's the feeder's audio quiet hours, or the call fails, it falls back
+  to rewriting child lock with its current value twice, 2 s apart: a double ping.
+  `RIKO_NUDGE_SOUND=off` always pings. Again at 25 minutes if still untouched,
   then a last look at 35 minutes records whether he came (`nudge` / `nudge result` in the
   daily report). Never on battery (asleep), with the bowl off, the feeder busy, or a
   misweighed record. `RIKO_NUDGE=off` in `.env` turns it off.

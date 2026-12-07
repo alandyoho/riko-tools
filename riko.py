@@ -599,6 +599,12 @@ class Riko:
     async def read_config(self, cfg_file: str) -> Any:
         return await self.invoke("cfgRead", cfgFile=cfg_file)
 
+    async def summon(self) -> Any:
+        """Play the meal-call sound chosen in the app (feedAudCfg), as the app's "trigger
+        sound" button does: playAudio with NO arguments (app 2.3.6). Passing audioFile
+        is accepted but plays nothing (tested 2026-12-04/07). Firmware 1.0.1-0014."""
+        return await self.invoke("playAudio")
+
     async def set_child_lock(self, on: bool) -> None:
         await self.set_property("childLockOnOff", 1 if on else 0)
 
@@ -816,6 +822,7 @@ async def _cli() -> int:
     uc.add_argument("--no-resume", action="store_true",
                     help="prime the pump only; don't resume the suspended meal")
     uc.add_argument("--pulses", type=int, default=2, help="pump priming runs (default 2)")
+    sub.add_parser("summon", help="play the meal-call sound (the app's trigger-sound button)")
     sub.add_parser("synctime")
     tz = sub.add_parser("tz"); tz.add_argument("zone", type=int, nargs="?",
         help="e.g. -4 for EDT, -5 for EST; defaults to tz_offset from config")
@@ -974,6 +981,8 @@ async def _cli() -> int:
                               f"{str(e['bowl_in']):>5} {e['scale_g']:>5}g")
         elif args.cmd == "udp":
             print(await r.udp_channel(args.onoff == "on"))
+        elif args.cmd == "summon":
+            print(await r.summon())
         elif args.cmd == "synctime":
             print(await r.sync_time(1))
         elif args.cmd == "tz":

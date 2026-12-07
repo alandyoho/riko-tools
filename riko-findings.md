@@ -191,6 +191,10 @@ No release notes. The data model gained only:
   `catPermit` (default / restricted / exclusive modes) were already there on 0007.
 - Error code 90, "multi-cat module lost".
 - `playAudio` (service), taking an `audioFile` string of up to 1024 characters.
+  **Update 2026-12-07:** called with no arguments it plays the meal-call sound chosen
+  in the app (`feedAudCfg`), audibly. That's what app 2.3.6's "trigger sound" button
+  sends. With `audioFile` set (numbers, names, paths, LAN http links) it returns OK
+  and plays nothing, and never fetches the link. `riko.py summon` plays it.
 
 Nothing was removed and the 0007 error codes are unchanged. Behaviour changes that don't
 touch the data model (grinder timing, jam handling) can't be seen this way. Schedule, bowl
