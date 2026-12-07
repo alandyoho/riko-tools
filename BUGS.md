@@ -106,6 +106,12 @@ of them; see riko-findings.md for what it added.
     About a month at ~8 MB/day; it survives reboots.*
 20. **Cellular "relay" mode (router up, internet down) failed its live test** and is off,
     so that case isn't covered.
+23. **The Pi's built-in Wi-Fi chip hangs** ("mmc1: Controller never released inhibit
+    bit(s)", brcmfmac "-5"). 12-05 00:04 the hardware watchdog rebooted it; 12-06 22:49
+    the rest of the Pi kept running and it sat offline ~11 hours until a power cycle.
+    *Mitigated 2026-12-07: net_watchdog.py (netwatch-setup.sh) resets the radio after
+    3 min without the router and reboots after 8. Still open: why the chip hangs; a USB
+    Wi-Fi adapter would sidestep it.*
 
 ## Housekeeping
 
