@@ -132,8 +132,8 @@ async def main():
     #    with RIKO_NUDGE_SOUND=off, or when the call fails
     lt = time.localtime(); now_s = lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec
     aud = {"volume": 100, "audIdx": 2}
-    quiet = {"bAudioDND": 1, "weekRept": 127, "startTime": (now_s - 600) % 86400, "endTime": (now_s + 600) % 86400}
-    loud = {"bAudioDND": 1, "weekRept": 127, "startTime": (now_s + 3600) % 86400, "endTime": (now_s + 7200) % 86400}
+    quiet = {"active": 1, "bAudioDND": 1, "weekRept": 127, "startTime": (now_s - 600) % 86400, "endTime": (now_s + 600) % 86400}
+    loud = {"active": 1, "bAudioDND": 1, "weekRept": 127, "startTime": (now_s + 3600) % 86400, "endTime": (now_s + 7200) % 86400}
     for kw, s8, want, why in (
             (dict(), status(aud=aud, dnd=loud), [("playAudio", None)], "played the meal call"),
             (dict(), status(aud=aud), [("playAudio", None)], "played the meal call"),
@@ -146,10 +146,13 @@ async def main():
         at(10.5); await mon._check_nudge(s8)
         assert writes == want and why in actions()[-1][1], (kw, writes, actions())
     # quiet hours that wrap midnight (22:00-06:00) are handled
-    wrap = status(aud=aud, dnd={"bAudioDND": 1, "weekRept": 127, "startTime": 79200, "endTime": 21600})
+    wrap = status(aud=aud, dnd={"active": 1, "bAudioDND": 1, "weekRept": 127, "startTime": 79200, "endTime": 21600})
     assert M.Monitor._sound_unavailable(wrap, 23 * 3600) == "quiet hours"
     assert M.Monitor._sound_unavailable(wrap, 3 * 3600) == "quiet hours"
     assert M.Monitor._sound_unavailable(wrap, 12 * 3600) == ""
+    # ours: quiet hours configured but the master switch off (active 0) -> not quiet
+    off = status(aud=aud, dnd={"active": 0, "bAudioDND": 1, "weekRept": 127, "startTime": 79200, "endTime": 21600})
+    assert M.Monitor._sound_unavailable(off, 23 * 3600) == ""
     print("8 ok: meal-call sound; ping when unset, volume 0, quiet hours (wrapping), off, or failed")
 
 asyncio.run(main())

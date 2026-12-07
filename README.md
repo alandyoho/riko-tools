@@ -342,7 +342,8 @@ grinder jam.
   than 3 g gone) 10 minutes after serving, the monitor plays the feeder's meal-call
   sound: `playAudio` with no arguments, which is what the app's "trigger sound" button
   sends (app 2.3.6; passing `audioFile` plays nothing). If no sound is chosen in the app,
-  the volume is 0, it's the feeder's audio quiet hours, or the call fails, it falls back
+  the volume is 0, the feeder's audio quiet hours are switched on and it's within them,
+  or the call fails, it falls back
   to rewriting child lock with its current value twice, 2 s apart: a double ping.
   `RIKO_NUDGE_SOUND=off` always pings. Again at 25 minutes if still untouched,
   then a last look at 35 minutes records whether he came (`nudge` / `nudge result` in the

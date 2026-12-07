@@ -40,14 +40,15 @@ class NudgeChecks:
     def _sound_unavailable(st: RikoStatus, now_s: float) -> str:
         """Why the meal-call sound can't be used right now ("" if it can): none chosen in
         the app (audIdx -1, the app's own guard), volume 0, or the feeder's audio quiet
-        hours (DND_Mode; startTime/endTime are seconds from midnight, may wrap)."""
+        hours (DND_Mode: only when its master switch `active` is on; startTime/endTime
+        are seconds from midnight, may wrap)."""
         aud = st._p("feedAudCfg", {}) or {}   # noqa: SLF001
         if aud.get("audIdx", -1) == -1:
             return "no meal-call sound is set"
         if aud.get("volume", 1) == 0:
             return "the feeder's volume is 0"
         dnd = st._p("DND_Mode", {}) or {}     # noqa: SLF001
-        if dnd.get("bAudioDND") and dnd.get("weekRept", 127):
+        if dnd.get("active") and dnd.get("bAudioDND") and dnd.get("weekRept", 127):
             start, end = dnd.get("startTime", 0), dnd.get("endTime", 0)
             inside = start <= now_s < end if start <= end else (now_s >= start or now_s < end)
             if inside:
