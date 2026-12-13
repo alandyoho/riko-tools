@@ -112,6 +112,16 @@ of them; see riko-findings.md for what it added.
     *Mitigated 2026-12-07: net_watchdog.py (netwatch-setup.sh) resets the radio after
     3 min without the router and reboots after 8. Still open: why the chip hangs; a USB
     Wi-Fi adapter would sidestep it.*
+24. **Home Wi-Fi on the air but not joinable: no takeover.** On 12-12 about 14:03 the router
+    started sending `LFYTT-iot` with no password. The Pi and the feeder refused it, but the
+    failover only looked for the name, so both sat offline for 9.5 hours while
+    net_watchdog.py rebooted the Pi every hour. Why the router dropped the password is
+    unknown.
+    *Fix written 2026-12-12, not deployed or proven live: wifi_failover.py takes over after
+    2 min off the home Wi-Fi even if the name is there, says why in the alert, and goes back
+    only to a network with a WPA/WPA2 password (tests/test_failover.py 10-16). Unknown:
+    whether the feeder picks the Pi's hotspot while the router's open or wrong-password
+    network with the same name is also on the air.*
 
 ## Housekeeping
 

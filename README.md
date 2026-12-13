@@ -172,7 +172,7 @@ applies from the next meal.
 | `fix_bowl_weight.sh` / `.py` | The bowl-weight fix above. |
 | `set_water_ratio.sh` | The water-ratio change above. |
 | `topup.py` | The arithmetic behind the monitor's meal top-up — see "Stop meals stacking up" below. |
-| `wifi_failover.py` + `failover-setup.sh` | Optional, needs a cellular modem on the Pi: when the home Wi-Fi disappears, the Pi becomes a hotspot with the same name and routes the feeder over cellular. Details in the script headers. |
+| `wifi_failover.py` + `failover-setup.sh` | Optional, needs a cellular modem on the Pi: when the home Wi-Fi disappears or can't be joined (password removed or changed), the Pi becomes a hotspot with the same name and routes the feeder over cellular. Details in the script headers. |
 | `net_watchdog.py` + `netwatch-setup.sh` | Gets the Pi back online when its built-in Wi-Fi chip hangs: radio off/on after 3 min without the router, reboot after 8 (at most hourly), an FYI once it's back. Stands aside during a failover takeover. |
 | `riko.py` | Full command-line control of the feeder: status, feed now, edit the schedule, set the tare, set the timezone, decode errors, recover a stalled pump. |
 | `monitor.py` (+ `monitor_*.py`) + `notify.py` + `config.py` | A background monitor (systemd-friendly) that watches for missed and failed feeds, pump stalls, grinder jams, extra uncounted food, a wrong clock, low food/water and **setting changes**, fixes the safe cases under hard caps, and pushes phone notifications via [ntfy](https://ntfy.sh). |

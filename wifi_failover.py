@@ -13,16 +13,24 @@ it runs, wlan0 is taken away from NetworkManager; a private dnsmasq hands out
 addresses and nftables does the NAT to the modem.
 
   normal    Pi is a Wi-Fi client; cellular is down (uses no data).
-  takeover  home SSID gone for DOWN_BEFORE_TAKEOVER_S -> cellular up, AP up.
-  return    real router seen again in RETURN_CONFIRMATIONS scans -> AP down,
-            rejoin home Wi-Fi, cellular down.
+  takeover  home SSID gone for DOWN_BEFORE_TAKEOVER_S, or still on the air but the Pi
+            has been unable to join it for UNJOINABLE_S -> cellular up, AP up.
+  return    real router seen again, with security we can join, in RETURN_CONFIRMATIONS
+            scans -> AP down, rejoin home Wi-Fi, cellular down. If the Pi then can't
+            join (say the password changed), it takes over again and waits longer before
+            each new try (RETRY_FIRST_S, doubling to RETRY_MAX_S).
+
+The "can't join" case is 2026-12-12: the router started sending LFYTT-iot with no
+password. The Pi and the feeder rightly refused it, but the name was still there, so
+nothing took over and both were offline for 9.5 hours.
 
 The SIM has a small lifetime data allowance, so during a takeover:
   * only allowlisted devices can join, and only the feeder's MAC is forwarded;
   * the Pi's own traffic over cellular is limited to the monitor, DNS/NTP and
     this daemon's alerts (nftables table riko_failover);
   * riko-watch is stopped and the monitor slows down (riko_state/FAILOVER flag);
-  * an episode that uses more than EPISODE_CAP_MB cuts cellular and alerts.
+  * an outage that uses more than EPISODE_CAP_MB cuts cellular and alerts. Failed
+    attempts to go back don't restart the count; only rejoining the home Wi-Fi does.
 
 Does NOT cover the router being up with no internet: the feeder then stays on the
 router's Wi-Fi, so a hotspot can't help. A "relay" mode that redirected the feeder
@@ -68,10 +76,14 @@ MONITOR_USER = os.environ.get("RIKO_MONITOR_USER", "yoho")
 
 CHECK_S = 15                  # main loop tick
 DOWN_BEFORE_TAKEOVER_S = 90   # home SSID must be gone this long before taking over
+UNJOINABLE_S = 120            # ...or still there, but not joined for this long. Must fit between
+                              # net_watchdog's radio reset (3 min) and its reboot (8 min).
 RETURN_SCAN_S = 60            # how often to look for the real router during a takeover
 RETURN_CONFIRMATIONS = 2      # consecutive scans that must see it before handing back
 PEEK_S = 300                  # if scanning in AP mode doesn't work: drop the AP this often to look
-EPISODE_CAP_MB = 50           # cut cellular if one takeover uses more than this
+RETRY_FIRST_S = 600           # after a hand-back that couldn't join: wait this long to try again,
+RETRY_MAX_S = 3600            # doubling up to this
+EPISODE_CAP_MB = 50           # cut cellular if one outage uses more than this
 USAGE_ALERT_MB = (100, 250, 400)   # lifetime-usage alerts (SIM allowance is 500 MB)
 NFT_TABLE = "riko_failover"
 
@@ -99,32 +111,58 @@ def wlan_connection() -> str | None:
     return fields.get("GENERAL.CONNECTION") or None
 
 
-def ssid_visible_as_client(ssid: str) -> bool:
-    out = run("nmcli", "-t", "-f", "SSID", "device", "wifi", "list", "ifname", WLAN,
-              "--rescan", "yes", timeout=45).stdout
-    return any(line.replace("\\:", ":") == ssid for line in out.splitlines())
+# What a scan says about the home network. Our profile and the feeder's both need a
+# WPA/WPA2 password (PSK), so the name alone doesn't mean we can get back on.
+GONE, MISMATCH, JOINABLE = "gone", "mismatch", "joinable"
 
 
-def parse_iw_scan(text: str) -> list[tuple[str, str]]:
-    """[(bssid, ssid)] from `iw dev X scan` output."""
-    found, bssid = [], None
+def _verdict(psk: list[bool]) -> str:
+    """One entry per access point with the home name: does it take a WPA/WPA2 password?"""
+    return JOINABLE if any(psk) else MISMATCH if psk else GONE
+
+
+def parse_nmcli_scan(text: str) -> list[tuple[str, bool]]:
+    """[(ssid, takes a WPA/WPA2 password)] from `nmcli -t -f SECURITY,SSID device wifi list`."""
+    found = []
     for line in text.splitlines():
-        if line.startswith("BSS "):
-            bssid = line[4:21].lower()
-        elif bssid and line.strip().startswith("SSID:"):
-            found.append((bssid, line.split("SSID:", 1)[1].strip()))
-            bssid = None
+        security, sep, ssid = line.partition(":")     # SECURITY first: it never has a colon
+        if sep:
+            kinds = security.split()                  # "", "WPA2", "WPA1 WPA2", "WPA3", "WPA2 802.1X"
+            found.append((ssid.replace("\\:", ":").replace("\\\\", "\\"),
+                          "802.1X" not in kinds and ("WPA1" in kinds or "WPA2" in kinds)))
     return found
 
 
-def ssid_visible_as_ap(ssid: str) -> bool | None:
+def home_network_as_client(ssid: str) -> str:
+    out = run("nmcli", "-t", "-f", "SECURITY,SSID", "device", "wifi", "list", "ifname", WLAN,
+              "--rescan", "yes", timeout=45).stdout
+    return _verdict([psk for name, psk in parse_nmcli_scan(out) if name == ssid])
+
+
+def parse_iw_scan(text: str) -> list[tuple[str, str, bool]]:
+    """[(bssid, ssid, takes a WPA/WPA2 password)] from `iw dev X scan` output."""
+    found: list[tuple[str, str, bool]] = []
+    bssid, ssid, psk = None, None, False
+    for line in text.splitlines() + ["BSS "]:         # the extra one flushes the last entry
+        if line.startswith("BSS "):
+            if bssid and ssid is not None:
+                found.append((bssid, ssid, psk))
+            bssid, ssid, psk = line[4:21].lower(), None, False
+        elif line.startswith("\tSSID:"):
+            ssid = line.split("SSID:", 1)[1].strip()
+        elif "Authentication suites:" in line and "PSK" in line.split("suites:", 1)[1]:
+            psk = True
+    return found
+
+
+def home_network_as_ap(ssid: str) -> str | None:
     """Scan while we are the AP. None = this chip/driver won't scan in AP mode."""
     res = run("iw", "dev", WLAN, "scan", "ap-force", timeout=45)
     if res.returncode != 0:
         log.info("AP-mode scan failed (%s)", res.stderr.strip()[:80])
         return None
     own = Path(f"/sys/class/net/{WLAN}/address").read_text().strip().lower()
-    return any(s == ssid and b != own for b, s in parse_iw_scan(res.stdout))
+    return _verdict([psk for b, name, psk in parse_iw_scan(res.stdout) if name == ssid and b != own])
 
 
 def wwan_bytes() -> int:
@@ -229,6 +267,21 @@ def cleanup(flag: Path) -> None:
     run("systemctl", "start", "riko-watch")
 
 
+def takeover_alert(ssid: str, why: str) -> tuple[str, str]:
+    tail = ("The Pi is now its hotspot and the feeder is routed over cellular. "
+            "It switches back by itself when ")
+    if why == MISMATCH:
+        return ("Home Wi-Fi security changed — feeder on cellular backup",
+                f"{ssid} is on the air but no longer uses a WPA2 password (it may be open), so "
+                f"the Pi and the feeder can't join it. Check the router's settings. {tail}"
+                f"the router's network has WPA2 again.")
+    if why == JOINABLE:
+        return ("Can't join home Wi-Fi — feeder on cellular backup",
+                f"{ssid} is on the air but the Pi can't join it; its password may have changed. "
+                f"Check the router's settings. {tail}it can join again.")
+    return ("Home Wi-Fi down — feeder on cellular backup", f"{ssid} disappeared. {tail}the router returns.")
+
+
 class Failover:
     def __init__(self, state_dir: Path, notifier: Notifier) -> None:
         self.flag = state_dir / "FAILOVER"
@@ -238,12 +291,20 @@ class Failover:
         self.ssid = home_ssid()
         self.active = False                # hosting the feeder's network over cellular right now
         self.capped = False
-        self.down_since: float | None = None
+        self.gone_since: float | None = None       # home name not on the air
+        self.unjoined_since: float | None = None   # not on the home Wi-Fi, whatever the scan says
         self.started = 0.0
         self.start_bytes = 0
         self.last_scan = 0.0
-        self.seen = 0
+        self.seen = 0                      # scans in a row that found a network we could join
+        self.unseen = 0                    # ...and that didn't
         self.can_scan_as_ap = True
+        # one outage = from the first takeover until the Pi is on the home Wi-Fi again;
+        # it can span several takeovers when handing back fails
+        self.outage_started: float | None = None
+        self.alerted: str | None = None    # the reason last alerted, so retries stay quiet
+        self.retry_s = RETRY_FIRST_S
+        self.hold_until = 0.0              # don't try to hand back before this
 
     def _cellular_up(self) -> bool:
         if run("nmcli", "connection", "up", CELL_CON, timeout=120).returncode != 0:
@@ -255,9 +316,44 @@ class Failover:
             return False
         return True
 
+    # -- cellular data: lifetime total, and this outage's share (kept on disk so that a
+    #    reboot in the middle of an outage doesn't hand out a fresh allowance)
+    def _usage(self) -> dict:
+        try:
+            u = json.loads(self.usage_file.read_text())
+            return {"total_bytes": u["total_bytes"], "outage_bytes": u.get("outage_bytes", 0)}
+        except (OSError, ValueError, KeyError):
+            return {"total_bytes": 0, "outage_bytes": 0}
+
+    def _save_usage(self, u: dict) -> None:
+        self.usage_file.write_text(json.dumps({**u, "updated": time.time()}))
+
+    def _record_usage(self) -> float:
+        """Add this takeover's bytes; returns the MB used by the outage so far."""
+        used = max(0, wwan_bytes() - self.start_bytes)
+        u = self._usage()
+        total, new_total = u["total_bytes"], u["total_bytes"] + used
+        self._save_usage({"total_bytes": new_total, "outage_bytes": u["outage_bytes"] + used})
+        for mb in USAGE_ALERT_MB:
+            if total < mb * 1e6 <= new_total:
+                self.n.action_needed("Cellular data used: over %d MB" % mb,
+                                     f"Lifetime failover usage is now {new_total / 1e6:.0f} MB "
+                                     f"of the SIM's 500 MB.")
+        return (u["outage_bytes"] + used) / 1e6
+
+    def _outage_over(self) -> None:
+        self.gone_since = self.unjoined_since = self.outage_started = self.alerted = None
+        self.retry_s, self.hold_until = RETRY_FIRST_S, 0.0
+        u = self._usage()
+        if u["outage_bytes"]:
+            self._save_usage({**u, "outage_bytes": 0})
+
     # -- takeover
-    def enter(self) -> bool:
-        log.warning("home Wi-Fi %r gone for %ds — taking over", self.ssid, DOWN_BEFORE_TAKEOVER_S)
+    def enter(self, why: str = GONE) -> bool:
+        log.warning("%s — taking over", {
+            GONE: f"home Wi-Fi {self.ssid!r} gone for {DOWN_BEFORE_TAKEOVER_S}s",
+            MISMATCH: f"home Wi-Fi {self.ssid!r} is on the air without a WPA2 password",
+            JOINABLE: f"home Wi-Fi {self.ssid!r} is on the air but won't let us join"}[why])
         if not self._cellular_up():
             return False
         if not nft_apply():
@@ -268,43 +364,43 @@ class Failover:
             return False
         self.flag.touch()
         run("systemctl", "stop", "riko-watch")
-        self.active, self.capped, self.seen = True, False, 0
+        self.active, self.capped, self.seen, self.unseen = True, False, 0, 0
         self.started, self.start_bytes, self.last_scan = time.time(), wwan_bytes(), time.time()
-        self.n.action_needed(
-            "Home Wi-Fi down — feeder on cellular backup",
-            f"{self.ssid} disappeared, so the Pi is now its hotspot and the feeder is "
-            f"routed over cellular. It switches back by itself when the router returns.")
+        self.outage_started = self.outage_started or self.started
+        if self.alerted != why:            # once per reason per outage, not on every retry
+            self.alerted = why
+            self.n.action_needed(*takeover_alert(self.ssid, why))
         return True
 
-    def leave(self, why: str) -> None:
+    def leave(self, why: str) -> bool:
+        """Hotspot and cellular off, back to the home Wi-Fi. False = couldn't rejoin it."""
         used_mb = self._record_usage()
-        mins = (time.time() - self.started) / 60
+        mins = (time.time() - (self.outage_started or self.started)) / 60
         log.warning("handing back (%s) after %.0f min, %.1f MB", why, mins, used_mb)
         ap_down()
         rejoined = rejoin_home()
         cleanup(self.flag)
-        self.active, self.down_since = False, None
+        self.active, self.gone_since, self.unjoined_since = False, None, None
         if rejoined:
+            self._outage_over()
             self.n.fyi("Home Wi-Fi back — cellular backup off",
-                       f"{why}. The takeover lasted {mins:.0f} min and used {used_mb:.1f} MB "
+                       f"{why}. The backup ran for {mins:.0f} min and used {used_mb:.1f} MB "
                        f"of cellular data.")
         else:
             log.warning("could not rejoin %s yet", HOME_CON)
+        return rejoined
 
-    def _record_usage(self) -> float:
-        used = max(0, wwan_bytes() - self.start_bytes)
-        try:
-            total = json.loads(self.usage_file.read_text())["total_bytes"]
-        except (OSError, ValueError, KeyError):
-            total = 0
-        new_total = total + used
-        self.usage_file.write_text(json.dumps({"total_bytes": new_total, "updated": time.time()}))
-        for mb in USAGE_ALERT_MB:
-            if total < mb * 1e6 <= new_total:
-                self.n.action_needed("Cellular data used: over %d MB" % mb,
-                                     f"Lifetime failover usage is now {new_total / 1e6:.0f} MB "
-                                     f"of the SIM's 500 MB.")
-        return used / 1e6
+    def _hand_back(self) -> None:
+        if self.leave("the router is back"):
+            return
+        # On the air with the right security, but it didn't let us in. Take over again on
+        # the next tick, and wait longer before the next try: each one costs the feeder
+        # about two minutes offline.
+        now = time.time()
+        self.unjoined_since = now - UNJOINABLE_S
+        self.hold_until = now + self.retry_s
+        log.warning("next try to rejoin in %.0f min", self.retry_s / 60)
+        self.retry_s = min(self.retry_s * 2, RETRY_MAX_S)
 
     # -- one tick
     def tick(self) -> None:
@@ -312,24 +408,44 @@ class Failover:
         if self.disable.exists():
             if self.active:
                 self.leave("failover disabled by kill switch")
-            self.down_since = None
+            self.gone_since = self.unjoined_since = None
             return
-        if not self.active:
-            if wlan_connection() == HOME_CON or ssid_visible_as_client(self.ssid):
-                self.down_since = None      # connected, or the router is there and NM will rejoin
-                return
-            self.down_since = self.down_since or now
-            if now - self.down_since >= DOWN_BEFORE_TAKEOVER_S and not self.enter():
-                self.down_since = now       # failed to take over; wait a full window, try again
-            return
+        if self.active:
+            self._tick_active(now)
+        else:
+            self._tick_idle(now)
 
-        used_mb = max(0, wwan_bytes() - self.start_bytes) / 1e6
+    def _tick_idle(self, now: float) -> None:
+        con = wlan_connection()
+        if con == HOME_CON:
+            self._outage_over()
+            return
+        network = home_network_as_client(self.ssid)
+        if con and network != GONE:        # someone put the Pi on another network on purpose
+            self.gone_since = self.unjoined_since = None
+            return
+        self.unjoined_since = self.unjoined_since or now
+        self.gone_since = (self.gone_since or now) if network == GONE else None
+        gone = self.gone_since is not None and now - self.gone_since >= DOWN_BEFORE_TAKEOVER_S
+        if not gone and now - self.unjoined_since < UNJOINABLE_S:
+            return
+        if self._usage()["outage_bytes"] > EPISODE_CAP_MB * 1e6:
+            return                         # this outage has had its data; keep trying the router
+        if network == JOINABLE and now >= self.hold_until:
+            run("nmcli", "connection", "up", HOME_CON, timeout=45)   # ask once before giving up on it
+            if wlan_connection() == HOME_CON:
+                return
+        if not self.enter(network):
+            self.gone_since = self.unjoined_since = now   # wait a full window, try again
+
+    def _tick_active(self, now: float) -> None:
+        used_mb = (self._usage()["outage_bytes"] + max(0, wwan_bytes() - self.start_bytes)) / 1e6
         if used_mb > EPISODE_CAP_MB and not self.capped:
             self.capped = True
             run("nmcli", "connection", "down", CELL_CON)
             self.n.action_needed(
                 "Cellular backup cut off — data cap hit",
-                f"This takeover used {used_mb:.0f} MB (cap {EPISODE_CAP_MB} MB), so cellular is "
+                f"This outage used {used_mb:.0f} MB (cap {EPISODE_CAP_MB} MB), so cellular is "
                 f"off to protect the SIM's allowance. The feeder is offline until the router "
                 f"returns; its schedule still runs on the device.")
 
@@ -338,19 +454,24 @@ class Failover:
             return
         self.last_scan = now
         if self.can_scan_as_ap:
-            visible = ssid_visible_as_ap(self.ssid)
-            if visible is None:
+            network = home_network_as_ap(self.ssid)
+            if network is None:
                 self.can_scan_as_ap = False
                 log.warning("can't scan while hosting; will drop the hotspot every %ds to look", PEEK_S)
                 return
-            self.seen = self.seen + 1 if visible else 0
-            if self.seen >= RETURN_CONFIRMATIONS:
-                self.leave("the router is back")
-        else:
+            if network == JOINABLE:
+                self.seen, self.unseen = self.seen + 1, 0
+            else:
+                self.seen, self.unseen = 0, self.unseen + 1
+                if self.unseen >= RETURN_CONFIRMATIONS:
+                    self.hold_until = 0.0  # the router changed: worth a try as soon as it's back
+            if self.seen >= RETURN_CONFIRMATIONS and now >= self.hold_until:
+                self._hand_back()
+        elif now >= self.hold_until:
             ap_down()
             time.sleep(8)
-            if ssid_visible_as_client(self.ssid):
-                self.leave("the router is back")
+            if home_network_as_client(self.ssid) == JOINABLE:
+                self._hand_back()
             elif not ap_up():
                 self.leave("the hotspot would not restart")
 
