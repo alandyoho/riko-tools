@@ -73,6 +73,15 @@ class MealChecks:
                 log.info("ledger: %s %s feed refused as busy while %s - not a failure",
                          when, f.get("way", "?"), other)
                 continue
+            if self._served_in_full(f):
+                # 2026-12-14 07:56: flagged failed for code 12, but all of it was in the bowl
+                self.n.fyi(f"{when} meal served in full, but flagged",
+                           f"The feeder logged it as failed ({reason_str}), but it served all of it: "
+                           f"{f.get('feed_weight')} g food + {f.get('water_weight')} g water (planned "
+                           f"{f.get('plan_feed_weight')} + {f.get('plan_water_weight')}). No make-up "
+                           f"meal needed.")
+                log.info("ledger: %s feed flagged (%s) but served in full - not a failure", when, reason_str)
+                continue
             new_failures += 1
             way = f.get("way", "?")
             plan = f"{f.get('plan_feed_weight')}g food / {f.get('plan_water_weight')}g water"
@@ -92,6 +101,21 @@ class MealChecks:
 
         if newest > last_seen:
             self.store.put_setting("ledger_last_feed_time", str(newest))
+
+    @staticmethod
+    def _served_in_full(f: dict) -> bool:
+        """A feed logged as failed whose whole portion was still served. Water may be 1 g
+        under, as on normal meals. Not when the bowl itself was the fault (20-22): the food
+        may be weighed out but out of his reach. Not when the record is a likely misweigh."""
+        food, water = f.get("feed_weight") or 0, f.get("water_weight") or 0
+        plan_food, plan_water = f.get("plan_feed_weight") or 0, f.get("plan_water_weight") or 0
+        if plan_food <= 0 or food < plan_food or water < plan_water - 1 or topup.implausible_record(f):
+            return False
+        try:
+            d = json.loads(f.get("fail_reason") or "{}")
+        except (ValueError, TypeError):
+            return False
+        return not (d.get("reason") == 2 and d.get("resParam") in (20, 21, 22))
 
     @staticmethod
     def _busy_with_another_meal(f: dict, ledger: dict, st: RikoStatus) -> str:

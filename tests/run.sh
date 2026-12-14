@@ -32,6 +32,7 @@ run "feeder battery" $PY tests/test_battery.py
 run "net watchdog"   $PY tests/test_netwatch.py
 run "siri"           $PY tests/test_siri.py
 run "paused meal"    $PY tests/test_paused.py
+run "cover off"      $PY tests/test_cover.py
 run "busy duplicate" $PY tests/test_busy.py
 run "error names"    $PY tests/test_codes.py
 run "daily report"   $PY tests/test_report.py

@@ -10,7 +10,7 @@ import time
 from typing import Any
 
 from riko import ERROR_CODES, FeedCtrl, FeederState, RikoStatus
-from monitor_base import NEVER_RETRY, PUMP_STALL, BOWL_MISSING, PAUSED, PAUSED_REMIND_MIN, BOWL_MISSING_DEBOUNCE_POLLS, _today, _current_slot_label, _planned_food_today
+from monitor_base import NEVER_RETRY, PUMP_STALL, BOWL_MISSING, COVER_OFF, COVER_OFF_GAP_S, PAUSED, PAUSED_REMIND_MIN, BOWL_MISSING_DEBOUNCE_POLLS, _today, _current_slot_label, _planned_food_today
 
 log = logging.getLogger("riko.monitor")
 
@@ -29,6 +29,10 @@ class FaultChecks:
                 self._end_jam(st)
         if not (st.state == FeederState.SUSPENDED and st.state_param == PAUSED):
             self._paused_since = None
+        if not (st.state == FeederState.SUSPENDED and st.state_param == COVER_OFF) \
+                and self.store.get_setting("cover_off_seen") not in (None, "0"):
+            self.store.put_setting("cover_off_seen", "0")      # cover back on: episode over
+            log.info("cover-off stop is over")
         if st.state == FeederState.SUSPENDED:
             await self._handle_suspension(st)
         elif st.state == FeederState.FAULT:
@@ -296,6 +300,21 @@ class FaultChecks:
                                  f"The {slot} meal has been paused for {PAUSED_REMIND_MIN:.0f} minutes. "
                                  f"Say \"resume feeder\" to serve it.")
 
+    def _handle_cover_off(self, name: str) -> None:
+        """Hopper or cover off (code 12): one alert per episode, retried until it gets out.
+        When it was last seen is kept in the settings table, so a restart in the middle
+        doesn't alert again. Used to alert every pass: 16 times in 10 min on 2026-12-14,
+        across a reboot of the Pi."""
+        now = time.time()
+        if now - float(self.store.get_setting("cover_off_seen") or 0) > COVER_OFF_GAP_S:
+            log.info("suspension code=%s (%s) has no auto-fix path", COVER_OFF, name)
+            if not self.n.action_needed(
+                    f"Feeder suspended: {name}",
+                    f"The hopper or its cover is off or not fully seated (code {COVER_OFF}). Put it back "
+                    f"on; the monitor can't fix this one itself."):
+                return                          # couldn't send; try again next pass
+        self.store.put_setting("cover_off_seen", str(now))
+
     async def _handle_suspension(self, st: RikoStatus) -> None:
         code = st.state_param
         name = ERROR_CODES.get(code, f"code {code}")
@@ -309,6 +328,10 @@ class FaultChecks:
             return
         if code == PAUSED:
             self._handle_paused(slot)
+            return
+
+        if code == COVER_OFF:
+            self._handle_cover_off(name)
             return
 
         if code != PUMP_STALL:
